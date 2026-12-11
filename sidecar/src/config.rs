@@ -12,6 +12,10 @@ use crate::avatar::AvatarConfig;
 pub struct Config {
     /// Owner's phone number, digits only.
     pub owner: String,
+    /// Extra named outbound targets: (label, digits-only number). Parsed from
+    /// HWV_CALL_TARGETS as `label:number,label:number`. Only these labels (and
+    /// the owner) may be dialed; arbitrary numbers from a prompt are refused.
+    pub call_targets: Vec<(String, String)>,
     pub listen: String,
     pub token: String,
     pub gemini_api_key: String,
@@ -103,6 +107,28 @@ pub fn parse_duration(s: &str) -> Result<Duration> {
     Ok(Duration::from_secs(secs))
 }
 
+/// Parses `label:number,label:number` into (label, digits) pairs. Labels keep
+/// their case; matching is case-insensitive in `Bridge::outbound_target`.
+pub(crate) fn parse_call_targets(raw: &str) -> Result<Vec<(String, String)>> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for entry in raw.split(',') {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let (label, number) = entry
+            .split_once(':')
+            .with_context(|| format!("call target {entry:?} must be label:number"))?;
+        let label = label.trim().to_string();
+        let number = digits(number);
+        if label.is_empty() || number.len() < 7 {
+            bail!("call target {entry:?} must be label:full-international-number");
+        }
+        out.push((label, number));
+    }
+    Ok(out)
+}
+
 fn live_config(raw: &str) -> Result<serde_json::Value> {
     let value: serde_json::Value =
         serde_json::from_str(raw).context("live_config is not valid JSON")?;
@@ -164,6 +190,7 @@ impl Config {
         let max_duration = parse_duration(&var("HWV_MAX_DURATION", "15m"))?;
         Ok(Self {
             owner,
+            call_targets: parse_call_targets(&var("HWV_CALL_TARGETS", ""))?,
             listen,
             token: required("HWV_TOKEN")?,
             gemini_api_key: required("GEMINI_API_KEY")?,
@@ -231,5 +258,19 @@ mod tests {
     #[test]
     fn owner_digits() {
         assert_eq!(digits("+1 (555) 123-4567"), "15551234567");
+    }
+
+    #[test]
+    fn call_targets_parse() {
+        assert_eq!(
+            parse_call_targets("yosef:+1 929-568-8292, Mom:+15550000000").unwrap(),
+            vec![
+                ("yosef".to_string(), "19295688292".to_string()),
+                ("Mom".to_string(), "15550000000".to_string()),
+            ]
+        );
+        assert!(parse_call_targets("").unwrap().is_empty());
+        assert!(parse_call_targets("yosef").is_err());
+        assert!(parse_call_targets("yosef:123").is_err());
     }
 }

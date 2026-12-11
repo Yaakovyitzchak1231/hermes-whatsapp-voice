@@ -54,6 +54,9 @@ struct StartCall {
     /// Video call with the avatar; unset follows the `video_calls` setting.
     #[serde(default)]
     video: Option<bool>,
+    /// Named outbound target from HWV_CALL_TARGETS (e.g. "yosef"), or unset for the owner.
+    #[serde(default)]
+    target: Option<String>,
 }
 
 async fn start_call(
@@ -79,6 +82,9 @@ async fn start_call(
             "video calls are off: set video_avatar to tavus, tavus-echo or simli",
         ));
     }
+    let (target_jid, target_label) = bridge
+        .outbound_target(body.target.as_deref())
+        .map_err(|e| error(StatusCode::BAD_REQUEST, e.to_string()))?;
     let record = bridge
         .begin_outbound(&reason)
         .map_err(|e| error(StatusCode::CONFLICT, e.to_string()))?;
@@ -87,6 +93,8 @@ async fn start_call(
         reason,
         body.details.trim().to_string(),
         video && bridge.cfg.avatar.is_some(),
+        target_jid,
+        target_label,
     ));
     Ok((StatusCode::ACCEPTED, Json(record)).into_response())
 }

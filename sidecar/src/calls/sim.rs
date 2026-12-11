@@ -385,6 +385,7 @@ struct Sim {
 fn test_config(gemini_url: &str, hermes_url: &str) -> Config {
     Config {
         owner: "15550000000".into(),
+        call_targets: vec![("yosef".to_string(), "19295688292".to_string())],
         listen: "127.0.0.1:0".into(),
         token: "test-token".into(),
         gemini_api_key: "test-key".into(),
@@ -480,6 +481,24 @@ impl Sim {
 }
 
 // ---- scenarios -------------------------------------------------------------------------------
+
+#[test]
+fn outbound_target_resolves_only_configured_names() {
+    let bridge = Bridge::new(test_config("wss://example.test", "http://example.test"), None);
+    let (jid, label) = bridge.outbound_target(None).unwrap();
+    assert_eq!(label, "owner");
+    assert_eq!(jid.user, "15550000000");
+    let (jid, label) = bridge.outbound_target(Some("YOSEF")).unwrap();
+    assert_eq!(label, "yosef");
+    assert_eq!(jid.user, "19295688292");
+    let (_, label) = bridge.outbound_target(Some("+1 929-568-8292")).unwrap();
+    assert_eq!(label, "yosef");
+    assert!(
+        bridge.outbound_target(Some("+15551234567")).is_err(),
+        "arbitrary numbers are refused"
+    );
+    assert!(bridge.outbound_target(Some("stranger")).is_err());
+}
 
 #[tokio::test]
 async fn answers_greets_and_replies_to_the_owner() {

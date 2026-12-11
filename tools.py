@@ -10,13 +10,14 @@ from .sidecar_client import Client, SidecarError, settings
 CALL_OWNER = {
     "name": "whatsapp_call_owner",
     "description": (
-        "Place a live WhatsApp voice call to the owner. A voice agent with access to Hermes "
-        "talks with them in real time. It always calls the owner's own number; there is no "
-        "way to call anyone else. Use it for things that are important or time-sensitive "
-        "enough to interrupt the owner, such as a top-priority reminder, an urgent alert, or "
-        "when the owner asked to be called. Returns once the call is answered or has "
-        "clearly not been answered. When it is not answered, fall back to another channel, "
-        "for example an urgent reminder or a message."
+        "Place a live WhatsApp voice call to the owner, or to a named target configured in "
+        "the call_targets setting (for example yosef). A voice agent with access to Hermes "
+        "talks with them in real time. Only the owner and configured targets can be called; "
+        "arbitrary numbers are refused. Use it for things that are important or "
+        "time-sensitive enough to interrupt the person, such as a top-priority reminder, an "
+        "urgent alert, or when the owner asked for the call. Returns once the call is "
+        "answered or has clearly not been answered. When it is not answered, fall back to "
+        "another channel, for example an urgent reminder or a message."
     ),
     "parameters": {
         "type": "object",
@@ -32,6 +33,10 @@ CALL_OWNER = {
             "video": {
                 "type": "boolean",
                 "description": "Video call with the live avatar (true) or voice only (false). Leave it out to use the owner's default.",
+            },
+            "target": {
+                "type": "string",
+                "description": "Named call target from the call_targets setting, e.g. yosef. Leave out (or owner) to call the owner.",
             },
         },
         "required": ["reason"],
@@ -72,8 +77,12 @@ def make_handlers(ctx):
         try:
             client = Client.from_ctx(ctx)
             video = args.get("video")
+            target = (args.get("target") or "").strip() or None
             call = client.start_call(
-                reason, (args.get("details") or "").strip(), video if isinstance(video, bool) else None
+                reason,
+                (args.get("details") or "").strip(),
+                video if isinstance(video, bool) else None,
+                target,
             )
             deadline = time.monotonic() + int(settings(ctx)["ring_timeout_seconds"]) + 20
             while call.get("status") not in _SETTLED and time.monotonic() < deadline:
@@ -83,11 +92,13 @@ def make_handlers(ctx):
             return _result(error=str(e), hint="Could not place the call. Use another channel to reach the owner.")
 
         status = call.get("status")
-        out = {"call_id": call.get("id"), "status": status}
+        who = target or "The owner"
+        out = {"call_id": call.get("id"), "status": status, "target": target or "owner"}
         if status == "in_progress":
             out["note"] = (
-                "The owner answered and is talking with the voice agent now. A summary is "
-                "sent to WhatsApp when the call ends; use whatsapp_call_status for the transcript."
+                f"{who} answered and is talking with the voice agent now. A summary is "
+                "sent to the owner on WhatsApp when the call ends; use whatsapp_call_status "
+                "for the transcript."
             )
         elif status == "completed":
             out["transcript"] = call.get("transcript", [])

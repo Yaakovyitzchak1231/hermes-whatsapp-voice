@@ -24,6 +24,7 @@ PLUGIN_DIR = Path(__file__).resolve().parent
 SETTINGS: dict[str, Any] = {
     "context_mode": "separate",
     "owner_number": "",
+    "call_targets": "",
     "voice_model": "gemini-3.8-live",
     "voice": "Kore",
     "assistant_name": "Hermes",
@@ -177,6 +178,7 @@ def sidecar_env(ctx) -> dict[str, str]:
     s = settings(ctx)
     env = {
         "HWV_OWNER": str(s["owner_number"]),
+        "HWV_CALL_TARGETS": str(s["call_targets"]),
         "HWV_MODEL": str(s["voice_model"]),
         "HWV_VOICE": str(s["voice"]),
         "HWV_ASSISTANT_NAME": str(s["assistant_name"]),
@@ -249,10 +251,12 @@ class Client:
     def health(self) -> dict:
         return self._request("GET", "/health")
 
-    def start_call(self, reason: str, details: str = "", video: bool | None = None) -> dict:
+    def start_call(self, reason: str, details: str = "", video: bool | None = None, target: str | None = None) -> dict:
         body: dict[str, Any] = {"reason": reason, "details": details}
         if video is not None:
             body["video"] = video
+        if target:
+            body["target"] = target
         return self._request("POST", "/calls", body)
 
     def get_call(self, call_id: str) -> dict:

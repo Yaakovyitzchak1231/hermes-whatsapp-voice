@@ -52,12 +52,28 @@ impl CallInfo {
         }
     }
 
-    fn outbound(reason: String, details: String) -> Self {
-        let opening = format!(
-            "(The owner just answered the call you placed. Say hi the way you usually talk with them, \
-             then get to the point: {reason})"
-        );
-        let mut context = format!("You placed this call. Reason: {reason}");
+    fn outbound(reason: String, details: String, target_label: &str) -> Self {
+        let is_owner = target_label.eq_ignore_ascii_case("owner");
+        let opening = if is_owner {
+            format!(
+                "(The owner just answered the call you placed. Say hi the way you usually talk with them, \
+                 then get to the point: {reason})"
+            )
+        } else {
+            format!(
+                "({target_label} just answered the call you placed. You are Hermes calling on behalf of \
+                 the owner. Say hi to {target_label} briefly, speak warmly and normally (not in any \
+                 grouchy test-call persona), say who you are and why you are calling, then get to the \
+                 point: {reason})"
+            )
+        };
+        let mut context = if is_owner {
+            format!("You placed this call. Reason: {reason}")
+        } else {
+            format!(
+                "You placed this call to {target_label} on behalf of the owner. Reason: {reason}"
+            )
+        };
         if !details.is_empty() {
             context.push_str(&format!("\nDetails: {details}"));
         }
@@ -543,6 +559,37 @@ impl Bridge {
         Jid::pn(self.cfg.owner.as_str())
     }
 
+    /// Resolves an outbound target name to (Jid, label). None, empty and
+    /// "owner" mean the owner. Otherwise the name must match a configured
+    /// call target label (case-insensitive) or its full number; anything
+    /// else is refused so a prompt cannot dial an arbitrary number.
+    pub fn outbound_target(&self, target: Option<&str>) -> Result<(Jid, String)> {
+        let wanted = target.map(str::trim).filter(|t| !t.is_empty());
+        let Some(wanted) = wanted else {
+            return Ok((self.owner_jid(), "owner".to_string()));
+        };
+        if wanted.eq_ignore_ascii_case("owner") {
+            return Ok((self.owner_jid(), "owner".to_string()));
+        }
+        let wanted_digits: String = wanted.chars().filter(char::is_ascii_digit).collect();
+        for (label, number) in &self.cfg.call_targets {
+            if wanted.eq_ignore_ascii_case(label)
+                || (!wanted_digits.is_empty() && wanted_digits == *number)
+            {
+                return Ok((Jid::pn(number.as_str()), label.clone()));
+            }
+        }
+        bail!(
+            "unknown call target {wanted:?}; configured targets are the owner and: {}",
+            self.cfg
+                .call_targets
+                .iter()
+                .map(|(l, _)| l.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+
     /// Whether an incoming offer comes from the owner's number.
     pub async fn is_owner(
         &self,
@@ -599,6 +646,8 @@ impl Bridge {
         reason: String,
         details: String,
         video: bool,
+        target_jid: Jid,
+        target_label: String,
     ) {
         let Some(client) = self.client.clone() else {
             return self
@@ -608,15 +657,15 @@ impl Bridge {
         let (mic_tx, mic_rx) = async_channel::bounded::<Vec<i16>>(8);
         let (spk_tx, spk_rx) = async_channel::bounded::<Vec<i16>>(64);
         // The face starts while the phone rings: Simli takes several seconds to come up.
-        let info = CallInfo::outbound(reason, details);
+        let info = CallInfo::outbound(reason, details, &target_label);
         let face = if video {
             self.start_avatar(&id, &info)
         } else {
             None
         };
         self.ring_signals.start();
-        let (voip, owner) = (client.voip(), self.owner_jid());
-        let mut call = voip.call(&owner).audio(mic_rx, spk_tx);
+        let (voip, callee) = (client.voip(), target_jid);
+        let mut call = voip.call(&callee).audio(mic_rx, spk_tx);
         let mut avatar = None;
         if let Some((face, picture)) = face {
             call = call.video(picture, face.camera());
@@ -626,7 +675,7 @@ impl Bridge {
         let answered = match &started {
             Ok(handle) => {
                 log::info!(
-                    "call {id}: dialing owner (whatsapp call {})",
+                    "call {id}: dialing {target_label} (whatsapp call {})",
                     handle.call_id()
                 );
                 self.ring(&id, handle).await

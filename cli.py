@@ -155,9 +155,9 @@ def _status(ctx) -> None:
         raise SystemExit(str(e)) from e
 
 
-def _call(ctx, reason: str, video: bool | None = None) -> None:
+def _call(ctx, reason: str, video: bool | None = None, target: str | None = None) -> None:
     try:
-        print(json.dumps(Client.from_ctx(ctx).start_call(reason, video=video), indent=2))
+        print(json.dumps(Client.from_ctx(ctx).start_call(reason, video=video, target=target), indent=2))
     except SidecarError as e:
         raise SystemExit(str(e)) from e
 
@@ -190,8 +190,9 @@ def setup_parser(subparser) -> None:
     subs.add_parser("serve", help="Run the sidecar in the foreground")
     subs.add_parser("service", help="Print a systemd/launchd unit that keeps the sidecar running")
     subs.add_parser("status", help="Show sidecar health")
-    call = subs.add_parser("call", help="Place a test call to the owner")
+    call = subs.add_parser("call", help="Place a test call to the owner or a configured target")
     call.add_argument("reason", nargs="?", default="This is a quick test call.")
+    call.add_argument("--target", default=None, help="Named call target from call_targets, e.g. yosef")
     kind = call.add_mutually_exclusive_group()
     kind.add_argument("--video", dest="video", action="store_true", default=None, help="Video call with the avatar")
     kind.add_argument("--voice", dest="video", action="store_false", help="Voice-only call")
@@ -214,7 +215,7 @@ def make_handler(ctx):
         elif cmd == "status":
             _status(ctx)
         elif cmd == "call":
-            _call(ctx, args.reason, args.video)
+            _call(ctx, args.reason, args.video, args.target)
         elif cmd == "avatar-setup":
             _avatar_setup()
         elif cmd == "calls":

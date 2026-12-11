@@ -30,8 +30,13 @@ def test_registers_declared_tools_and_cli(plugin):
     assert "setup" in ctx.skills
     # Unconfigured: tools stay hidden from the model.
     assert ctx.tools["whatsapp_call_owner"]["check_fn"]() is False
-    # The call tool can only ever reach the owner.
-    assert set(ctx.tools["whatsapp_call_owner"]["schema"]["parameters"]["properties"]) == {"reason", "details", "video"}
+    # The call tool can only reach the owner or a configured call target.
+    assert set(ctx.tools["whatsapp_call_owner"]["schema"]["parameters"]["properties"]) == {
+        "reason",
+        "details",
+        "video",
+        "target",
+    }
 
 
 def test_answered_call(plugin, no_sleep):
@@ -43,6 +48,24 @@ def test_answered_call(plugin, no_sleep):
         assert out["status"] == "in_progress"
         assert "answered" in out["note"]
         assert sidecar.requests[0] == ("POST", "/calls", {"reason": "Rent is due today", "details": "$1200"})
+    finally:
+        sidecar.close()
+
+
+def test_named_target_is_forwarded(plugin, no_sleep):
+    sidecar = FakeSidecar(["in_progress"])
+    try:
+        out = _call(
+            _setup(plugin, sidecar),
+            "whatsapp_call_owner",
+            {"reason": "Say hi", "target": "yosef"},
+        )
+        assert out["target"] == "yosef"
+        assert sidecar.requests[0] == (
+            "POST",
+            "/calls",
+            {"reason": "Say hi", "details": "", "target": "yosef"},
+        )
     finally:
         sidecar.close()
 

@@ -44,7 +44,12 @@ config_schema:
     default: ""
     required: true
     label: "Your WhatsApp number"
-    description: "International format, e.g. +15551234567. The only number called, and the only caller answered."
+    description: "International format, e.g. +155****4567. The only number called by default, and the only caller answered."
+  call_targets:
+    type: str
+    default: ""
+    label: "Extra call targets"
+    description: "Comma-separated label:number pairs the voice may dial in addition to the owner, e.g. yosef:+19295688292. Only these labels or numbers are accepted; anything else is refused."
   voice_model:
     type: str
     default: "gemini-3.8-live"
