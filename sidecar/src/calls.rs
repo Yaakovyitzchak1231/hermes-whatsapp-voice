@@ -111,6 +111,15 @@ impl CallInfo {
     }
 }
 
+/// Who an outbound call goes to: the WhatsApp id dialed, its configured label ("owner" for the
+/// owner), and for anyone else the name and per-call briefing the voice uses for them.
+pub(crate) struct OutboundTarget {
+    pub jid: Jid,
+    pub label: String,
+    pub callee: Option<String>,
+    pub briefing: String,
+}
+
 /// The phone side of a call: the WhatsApp call, or a fake phone in tests.
 pub(crate) trait Line {
     /// Resolves once the other side hangs up or the line drops.
@@ -680,11 +689,14 @@ impl Bridge {
         reason: String,
         details: String,
         video: bool,
-        target_jid: Jid,
-        target_label: String,
-        callee: Option<String>,
-        briefing: String,
+        target: OutboundTarget,
     ) {
+        let OutboundTarget {
+            jid: target_jid,
+            label: target_label,
+            callee,
+            briefing,
+        } = target;
         let Some(client) = self.client.clone() else {
             return self
                 .calls

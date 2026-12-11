@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::calls::Bridge;
+use crate::calls::{Bridge, OutboundTarget};
 
 type ApiResult = Result<Response, (StatusCode, Json<serde_json::Value>)>;
 
@@ -114,10 +114,12 @@ async fn start_call(
         reason,
         body.details.trim().to_string(),
         video && bridge.cfg.avatar.is_some(),
-        target_jid,
-        target_label,
-        callee,
-        body.briefing,
+        OutboundTarget {
+            jid: target_jid,
+            label: target_label,
+            callee,
+            briefing: body.briefing,
+        },
     ));
     Ok((StatusCode::ACCEPTED, Json(record)).into_response())
 }
