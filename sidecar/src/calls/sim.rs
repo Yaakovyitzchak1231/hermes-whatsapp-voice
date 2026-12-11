@@ -484,7 +484,10 @@ impl Sim {
 
 #[test]
 fn outbound_target_resolves_only_configured_names() {
-    let bridge = Bridge::new(test_config("wss://example.test", "http://example.test"), None);
+    let bridge = Bridge::new(
+        test_config("wss://example.test", "http://example.test"),
+        None,
+    );
     let (jid, label) = bridge.outbound_target(None).unwrap();
     assert_eq!(label, "owner");
     assert_eq!(jid.user, "15550000000");
