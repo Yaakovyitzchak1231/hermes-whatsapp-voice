@@ -38,6 +38,14 @@ CALL_OWNER = {
                 "type": "string",
                 "description": "Named call target from the call_targets setting, e.g. yosef. Leave out (or owner) to call the owner.",
             },
+            "callee_name": {
+                "type": "string",
+                "description": "With target: the name the voice should call them on this call, e.g. Yosef. Defaults to the target label.",
+            },
+            "briefing": {
+                "type": "string",
+                "description": "With target: who they are for this call, in a sentence or two (relationship to the owner, how to talk with them). The voice treats them as this person, not the owner.",
+            },
         },
         "required": ["reason"],
     },
@@ -83,6 +91,8 @@ def make_handlers(ctx):
                 (args.get("details") or "").strip(),
                 video if isinstance(video, bool) else None,
                 target,
+                (args.get("callee_name") or "").strip() or None,
+                (args.get("briefing") or "").strip() or None,
             )
             deadline = time.monotonic() + int(settings(ctx)["ring_timeout_seconds"]) + 20
             while call.get("status") not in _SETTLED and time.monotonic() < deadline:

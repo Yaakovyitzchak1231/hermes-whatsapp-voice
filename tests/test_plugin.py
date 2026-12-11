@@ -36,6 +36,8 @@ def test_registers_declared_tools_and_cli(plugin):
         "details",
         "video",
         "target",
+        "callee_name",
+        "briefing",
     }
 
 
@@ -58,13 +60,13 @@ def test_named_target_is_forwarded(plugin, no_sleep):
         out = _call(
             _setup(plugin, sidecar),
             "whatsapp_call_owner",
-            {"reason": "Say hi", "target": "yosef"},
+            {"reason": "Say hi", "target": "yosef", "briefing": " Yaakov's brother. "},
         )
         assert out["target"] == "yosef"
         assert sidecar.requests[0] == (
             "POST",
             "/calls",
-            {"reason": "Say hi", "details": "", "target": "yosef"},
+            {"reason": "Say hi", "details": "", "target": "yosef", "briefing": "Yaakov's brother."},
         )
     finally:
         sidecar.close()

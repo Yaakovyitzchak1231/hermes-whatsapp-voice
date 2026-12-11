@@ -155,9 +155,19 @@ def _status(ctx) -> None:
         raise SystemExit(str(e)) from e
 
 
-def _call(ctx, reason: str, video: bool | None = None, target: str | None = None) -> None:
+def _call(
+    ctx,
+    reason: str,
+    video: bool | None = None,
+    target: str | None = None,
+    callee_name: str | None = None,
+    briefing: str | None = None,
+) -> None:
     try:
-        print(json.dumps(Client.from_ctx(ctx).start_call(reason, video=video, target=target), indent=2))
+        call = Client.from_ctx(ctx).start_call(
+            reason, video=video, target=target, callee_name=callee_name, briefing=briefing
+        )
+        print(json.dumps(call, indent=2))
     except SidecarError as e:
         raise SystemExit(str(e)) from e
 
@@ -193,6 +203,8 @@ def setup_parser(subparser) -> None:
     call = subs.add_parser("call", help="Place a test call to the owner or a configured target")
     call.add_argument("reason", nargs="?", default="This is a quick test call.")
     call.add_argument("--target", default=None, help="Named call target from call_targets, e.g. yosef")
+    call.add_argument("--callee-name", default=None, help="With --target: the name to address them by")
+    call.add_argument("--briefing", default=None, help="With --target: who they are for this call")
     kind = call.add_mutually_exclusive_group()
     kind.add_argument("--video", dest="video", action="store_true", default=None, help="Video call with the avatar")
     kind.add_argument("--voice", dest="video", action="store_false", help="Voice-only call")
@@ -215,7 +227,7 @@ def make_handler(ctx):
         elif cmd == "status":
             _status(ctx)
         elif cmd == "call":
-            _call(ctx, args.reason, args.video, args.target)
+            _call(ctx, args.reason, args.video, args.target, args.callee_name, args.briefing)
         elif cmd == "avatar-setup":
             _avatar_setup()
         elif cmd == "calls":

@@ -57,6 +57,25 @@ struct StartCall {
     /// Named outbound target from HWV_CALL_TARGETS (e.g. "yosef"), or unset for the owner.
     #[serde(default)]
     target: Option<String>,
+    /// For a call target: the name the voice should address them by on this call. Unset uses the
+    /// target's label with a capital first letter.
+    #[serde(default)]
+    callee_name: Option<String>,
+    /// For a call target: who they are for this call (relationship, how to talk with them).
+    #[serde(default)]
+    briefing: String,
+}
+
+/// The name to address a call target by: the request's own, else the label with a capital.
+fn callee_display(label: &str, requested: Option<&str>) -> String {
+    if let Some(name) = requested.map(str::trim).filter(|n| !n.is_empty()) {
+        return name.to_string();
+    }
+    let mut chars = label.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }
 
 async fn start_call(
@@ -85,6 +104,8 @@ async fn start_call(
     let (target_jid, target_label) = bridge
         .outbound_target(body.target.as_deref())
         .map_err(|e| error(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let callee = (target_label != "owner")
+        .then(|| callee_display(&target_label, body.callee_name.as_deref()));
     let record = bridge
         .begin_outbound(&reason)
         .map_err(|e| error(StatusCode::CONFLICT, e.to_string()))?;
@@ -95,6 +116,8 @@ async fn start_call(
         video && bridge.cfg.avatar.is_some(),
         target_jid,
         target_label,
+        callee,
+        body.briefing,
     ));
     Ok((StatusCode::ACCEPTED, Json(record)).into_response())
 }
@@ -157,4 +180,16 @@ pub async fn serve(bridge: Arc<Bridge>) -> anyhow::Result<()> {
     log::info!("API listening on http://{addr}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn callee_name_defaults_to_the_capitalised_label() {
+        assert_eq!(callee_display("yosef", None), "Yosef");
+        assert_eq!(callee_display("yosef", Some("  ")), "Yosef");
+        assert_eq!(callee_display("yosef", Some("Yossi")), "Yossi");
+    }
 }

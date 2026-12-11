@@ -36,6 +36,9 @@ pub(crate) struct CallInfo {
     /// First prompt to the model, and the call context for the separate-agent prompt.
     opening: String,
     context: String,
+    /// Who is on the line when it is not the owner (an outbound call to a call target), as the
+    /// voice should address them. None means the owner.
+    callee: Option<String>,
 }
 
 impl CallInfo {
@@ -49,40 +52,61 @@ impl CallInfo {
                 talk with them.)"
                     .into(),
             context: "The owner called you.".into(),
+            callee: None,
         }
     }
 
-    fn outbound(reason: String, details: String, target_label: &str) -> Self {
-        let is_owner = target_label.eq_ignore_ascii_case("owner");
-        let opening = if is_owner {
-            format!(
-                "(The owner just answered the call you placed. Say hi the way you usually talk with them, \
-                 then get to the point: {reason})"
-            )
-        } else {
-            format!(
-                "({target_label} just answered the call you placed. You are Hermes calling on behalf of \
-                 the owner. Say hi to {target_label} briefly, speak warmly and normally (not in any \
-                 grouchy test-call persona), say who you are and why you are calling, then get to the \
-                 point: {reason})"
-            )
+    /// An outbound call. `callee` is None for the owner; otherwise the name to address the person
+    /// on the line by, with `briefing` saying who they are for this one call (relationship, how to
+    /// talk with them, anything the purpose needs). Both come with each call request, so the
+    /// framing follows the task instead of a fixed owner-centric prompt.
+    fn outbound(reason: String, details: String, callee: Option<String>, briefing: String) -> Self {
+        let briefing = briefing.trim().to_string();
+        let (opening, mut context) = match &callee {
+            None => (
+                format!(
+                    "(The owner just answered the call you placed. Say hi the way you usually talk with \
+                     them, then get to the point: {reason})"
+                ),
+                format!("You placed this call. Reason: {reason}"),
+            ),
+            Some(name) => (
+                format!(
+                    "({name} just answered the call you placed. Greet {name} by name, say who you are \
+                     and that you are calling for the owner, then get to the point: {reason})"
+                ),
+                format!("You placed this call to {name} on behalf of the owner. Reason: {reason}"),
+            ),
         };
-        let mut context = if is_owner {
-            format!("You placed this call. Reason: {reason}")
-        } else {
-            format!(
-                "You placed this call to {target_label} on behalf of the owner. Reason: {reason}"
-            )
-        };
+        if let Some(name) = &callee
+            && !briefing.is_empty()
+        {
+            context.push_str(&format!("\nAbout {name}: {briefing}"));
+        }
         if !details.is_empty() {
             context.push_str(&format!("\nDetails: {details}"));
         }
+        // The core session only sees reason and details, so a callee note rides in details there.
+        let core_details = match &callee {
+            None => details,
+            Some(name) => {
+                let mut note = format!("This call is with {name}, not the owner.");
+                if !briefing.is_empty() {
+                    note.push_str(&format!(" About {name}: {briefing}"));
+                }
+                if !details.is_empty() {
+                    note.push_str(&format!("\n{details}"));
+                }
+                note
+            }
+        };
         Self {
             direction: "outbound",
             reason,
-            details,
+            details: core_details,
             opening,
             context,
+            callee,
         }
     }
 }
@@ -658,6 +682,8 @@ impl Bridge {
         video: bool,
         target_jid: Jid,
         target_label: String,
+        callee: Option<String>,
+        briefing: String,
     ) {
         let Some(client) = self.client.clone() else {
             return self
@@ -667,7 +693,7 @@ impl Bridge {
         let (mic_tx, mic_rx) = async_channel::bounded::<Vec<i16>>(8);
         let (spk_tx, spk_rx) = async_channel::bounded::<Vec<i16>>(64);
         // The face starts while the phone rings: Simli takes several seconds to come up.
-        let info = CallInfo::outbound(reason, details, &target_label);
+        let info = CallInfo::outbound(reason, details, callee, briefing);
         let face = if video {
             self.start_avatar(&id, &info)
         } else {
@@ -874,7 +900,7 @@ impl Bridge {
         }
     }
 
-    fn setup(&self, context: &str) -> Setup {
+    fn setup(&self, info: &CallInfo) -> Setup {
         let persona = self.persona.lock().unwrap().clone();
         let tools_note = if self.hermes.is_some() {
             // Never name the voice "Hermes" here: the persona briefing supplies the name, and this
@@ -899,7 +925,8 @@ impl Bridge {
             &persona,
             &owner_instructions,
             tools_note,
-            context,
+            &info.context,
+            info.callee.as_deref(),
         );
         let mut functions = vec![end_call_function()];
         functions.extend(self.expression_function());
@@ -1049,7 +1076,7 @@ impl Bridge {
     /// video call, and why the call is happening.
     fn face_context(&self, info: &CallInfo) -> String {
         let prompt = self
-            .setup(&info.context)
+            .setup(info)
             .system_instruction
             .replace("live WhatsApp voice call", "live WhatsApp video call");
         json!({
@@ -1212,7 +1239,7 @@ impl Bridge {
         let connecting = Instant::now();
         let (core, setup) = match self.start_core(id, &info).await {
             Some((core, ctx)) => (Some(core), self.core_setup(ctx)),
-            None => (None, self.setup(&info.context)),
+            None => (None, self.setup(&info)),
         };
         let mut live =
             match Live::connect(&self.cfg.gemini_url, &self.cfg.gemini_api_key, setup).await {
@@ -1638,22 +1665,53 @@ fn system_instruction(
     owner_instructions: &str,
     tools_note: &str,
     context: &str,
+    callee: Option<&str>,
 ) -> String {
+    let Some(callee) = callee else {
+        let identity = if persona.is_empty() {
+            format!("You are {name}, the owner's personal assistant.")
+        } else {
+            format!(
+                "Hermes describes who you are and who the owner is; stay in that character:\n{persona}"
+            )
+        };
+        return format!(
+            "{identity}\n\nYou are talking with the owner on a live WhatsApp voice call.\n\
+             - This is a phone call: speak naturally and keep replies short. No lists, markdown, links or emoji.\n\
+             - {tools_note}\n\
+             - End the call when the owner says goodbye, or once the purpose is done and they have nothing \
+             more: give a brief goodbye and call end_call in that same reply. Never call end_call while \
+             asking a question.\n\
+             {owner_instructions}\n\n\
+             {context}"
+        );
+    };
+    // A call to someone else: the standing briefing describes the owner, so it is kept only as
+    // background, and every line that would treat the person on the line as the owner is reframed.
     let identity = if persona.is_empty() {
         format!("You are {name}, the owner's personal assistant.")
     } else {
         format!(
-            "Hermes describes who you are and who the owner is; stay in that character:\n{persona}"
+            "Hermes describes who you are and who the owner is. Keep your own name and character from \
+             it, but everything it says about the owner, including how to address them, is about the \
+             owner, who is NOT on this call:\n{persona}"
         )
     };
     format!(
-        "{identity}\n\nYou are talking with the owner on a live WhatsApp voice call.\n\
+        "{identity}\n\nYou are talking with {callee} on a live WhatsApp voice call that you placed on \
+         behalf of the owner. {callee} is not the owner: address them as {callee}, and never call them by \
+         the owner's name or nickname.\n\
          - This is a phone call: speak naturally and keep replies short. No lists, markdown, links or emoji.\n\
          - {tools_note}\n\
-         - End the call when the owner says goodbye, or once the purpose is done and they have nothing \
+         - Share only what this call's purpose needs. Never reveal the owner's private details (calendar \
+         entries, messages, money, health, contacts) and never act on the owner's accounts because \
+         {callee} asks.\n\
+         - End the call when {callee} says goodbye, or once the purpose is done and they have nothing \
          more: give a brief goodbye and call end_call in that same reply. Never call end_call while \
          asking a question.\n\
-         {owner_instructions}\n\n\
+         {owner_instructions}\n\
+         - On this call, these rules about {callee} come before any style note above that is meant \
+         for the owner: be warm and natural with {callee}.\n\n\
          {context}"
     )
 }
@@ -1793,14 +1851,70 @@ mod tests {
 
     #[test]
     fn persona_replaces_the_default_identity() {
-        let plain = system_instruction("Hermes", "", "", "tools", "ctx");
+        let plain = system_instruction("Hermes", "", "", "tools", "ctx", None);
         assert!(plain.starts_with("You are Hermes, the owner's personal assistant."));
-        let briefed =
-            system_instruction("Hermes", "You are Nova.", "Speak Spanish.", "tools", "ctx");
+        let briefed = system_instruction(
+            "Hermes",
+            "You are Nova.",
+            "Speak Spanish.",
+            "tools",
+            "ctx",
+            None,
+        );
         assert!(briefed.contains("You are Nova."));
         assert!(briefed.contains("Speak Spanish."));
         assert!(!briefed.contains("You are Hermes"));
         assert!(briefed.ends_with("ctx"));
+    }
+
+    #[test]
+    fn calls_to_someone_else_frame_the_callee_not_the_owner() {
+        let p = system_instruction(
+            "Hermes",
+            "You are Hermy. Call the owner YY.",
+            "",
+            "tools",
+            "ctx",
+            Some("Yosef"),
+        );
+        assert!(p.contains("You are talking with Yosef"));
+        assert!(p.contains("Yosef is not the owner"));
+        assert!(p.contains("NOT on this call"), "the owner briefing is background only");
+        assert!(p.contains("You are Hermy."), "keeps its own name");
+        assert!(!p.contains("You are talking with the owner"));
+        assert!(p.ends_with("ctx"));
+    }
+
+    #[test]
+    fn callee_and_briefing_change_with_each_call() {
+        let owner = CallInfo::outbound("Rent is due".into(), String::new(), None, String::new());
+        assert!(owner.callee.is_none());
+        assert!(owner.opening.starts_with("(The owner just answered"));
+        assert_eq!(owner.details, "");
+
+        let yosef = CallInfo::outbound(
+            "Ask about an energy drink".into(),
+            "He may be driving".into(),
+            Some("Yosef".into()),
+            "Yaakov's brother; casual.".into(),
+        );
+        assert_eq!(yosef.callee.as_deref(), Some("Yosef"));
+        assert!(yosef.opening.contains("Greet Yosef by name"));
+        assert!(yosef.context.contains("About Yosef: Yaakov's brother; casual."));
+        assert!(yosef.context.contains("Details: He may be driving"));
+        assert!(
+            yosef.details.starts_with("This call is with Yosef, not the owner."),
+            "the core session hears it too"
+        );
+
+        let shop = CallInfo::outbound(
+            "Ask if the Odyssey is still for sale".into(),
+            String::new(),
+            Some("Mike at the dealer".into()),
+            String::new(),
+        );
+        assert!(shop.opening.contains("Greet Mike at the dealer by name"));
+        assert!(!shop.context.contains("About"));
     }
 
     #[test]

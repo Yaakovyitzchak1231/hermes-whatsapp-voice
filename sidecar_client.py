@@ -251,12 +251,24 @@ class Client:
     def health(self) -> dict:
         return self._request("GET", "/health")
 
-    def start_call(self, reason: str, details: str = "", video: bool | None = None, target: str | None = None) -> dict:
+    def start_call(
+        self,
+        reason: str,
+        details: str = "",
+        video: bool | None = None,
+        target: str | None = None,
+        callee_name: str | None = None,
+        briefing: str | None = None,
+    ) -> dict:
         body: dict[str, Any] = {"reason": reason, "details": details}
         if video is not None:
             body["video"] = video
         if target:
             body["target"] = target
+        if callee_name:
+            body["callee_name"] = callee_name
+        if briefing:
+            body["briefing"] = briefing
         return self._request("POST", "/calls", body)
 
     def get_call(self, call_id: str) -> dict:
