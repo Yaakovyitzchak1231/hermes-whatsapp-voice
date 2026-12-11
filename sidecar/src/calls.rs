@@ -1879,7 +1879,10 @@ mod tests {
         );
         assert!(p.contains("You are talking with Yosef"));
         assert!(p.contains("Yosef is not the owner"));
-        assert!(p.contains("NOT on this call"), "the owner briefing is background only");
+        assert!(
+            p.contains("NOT on this call"),
+            "the owner briefing is background only"
+        );
         assert!(p.contains("You are Hermy."), "keeps its own name");
         assert!(!p.contains("You are talking with the owner"));
         assert!(p.ends_with("ctx"));
@@ -1900,10 +1903,16 @@ mod tests {
         );
         assert_eq!(yosef.callee.as_deref(), Some("Yosef"));
         assert!(yosef.opening.contains("Greet Yosef by name"));
-        assert!(yosef.context.contains("About Yosef: Yaakov's brother; casual."));
+        assert!(
+            yosef
+                .context
+                .contains("About Yosef: Yaakov's brother; casual.")
+        );
         assert!(yosef.context.contains("Details: He may be driving"));
         assert!(
-            yosef.details.starts_with("This call is with Yosef, not the owner."),
+            yosef
+                .details
+                .starts_with("This call is with Yosef, not the owner."),
             "the core session hears it too"
         );
 
