@@ -275,7 +275,8 @@ mod tests {
     #[test]
     fn call_targets_parse() {
         assert_eq!(
-            parse_call_targets("yosef:+1 929-568-8292, Mom:+15550000000, zel:214237750268087@lid").unwrap(),
+            parse_call_targets("yosef:+1 929-568-8292, Mom:+15550000000, zel:214237750268087@lid")
+                .unwrap(),
             vec![
                 ("yosef".to_string(), "19295688292".to_string()),
                 ("Mom".to_string(), "15550000000".to_string()),
