@@ -385,7 +385,10 @@ struct Sim {
 fn test_config(gemini_url: &str, hermes_url: &str) -> Config {
     Config {
         owner: "15550000000".into(),
-        call_targets: vec![("yosef".to_string(), "19295688292".to_string())],
+        call_targets: vec![
+            ("yosef".to_string(), "214237750268087@lid".to_string()),
+            ("mom".to_string(), "15550001111".to_string()),
+        ],
         listen: "127.0.0.1:0".into(),
         token: "test-token".into(),
         gemini_api_key: "test-key".into(),
@@ -493,9 +496,11 @@ fn outbound_target_resolves_only_configured_names() {
     assert_eq!(jid.user, "15550000000");
     let (jid, label) = bridge.outbound_target(Some("YOSEF")).unwrap();
     assert_eq!(label, "yosef");
-    assert_eq!(jid.user, "19295688292");
-    let (_, label) = bridge.outbound_target(Some("+1 929-568-8292")).unwrap();
-    assert_eq!(label, "yosef");
+    assert_eq!(jid.user, "214237750268087");
+    assert!(jid.is_lid(), "LID targets dial the LID JID");
+    let (jid, label) = bridge.outbound_target(Some("+1 555-000-1111")).unwrap();
+    assert_eq!(label, "mom");
+    assert!(jid.is_pn(), "phone targets dial the PN JID");
     assert!(
         bridge.outbound_target(Some("+15551234567")).is_err(),
         "arbitrary numbers are refused"

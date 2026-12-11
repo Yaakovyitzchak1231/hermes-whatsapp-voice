@@ -49,7 +49,7 @@ config_schema:
     type: str
     default: ""
     label: "Extra call targets"
-    description: "Comma-separated label:number pairs the voice may dial in addition to the owner, e.g. yosef:+19295688292. Only these labels or numbers are accepted; anything else is refused."
+    description: "Comma-separated label:number pairs the voice may dial in addition to the owner, e.g. yosef:+19295688292 or yosef:214237750268087@lid for LID-only users. Only these labels or numbers are accepted; anything else is refused."
   voice_model:
     type: str
     default: "gemini-3.8-live"

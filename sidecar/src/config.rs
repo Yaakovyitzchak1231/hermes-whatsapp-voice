@@ -120,7 +120,19 @@ pub(crate) fn parse_call_targets(raw: &str) -> Result<Vec<(String, String)>> {
             .split_once(':')
             .with_context(|| format!("call target {entry:?} must be label:number"))?;
         let label = label.trim().to_string();
-        let number = digits(number);
+        let raw_number = number.trim();
+        // A value like `214237750268087@lid` is a LID JID kept as-is; anything
+        // else is a phone number reduced to digits.
+        let number = match raw_number.strip_suffix("@lid") {
+            Some(lid) => {
+                let lid = digits(lid);
+                if lid.len() < 7 {
+                    bail!("call target {entry:?} must be label:full-international-number");
+                }
+                format!("{lid}@lid")
+            }
+            None => digits(raw_number),
+        };
         if label.is_empty() || number.len() < 7 {
             bail!("call target {entry:?} must be label:full-international-number");
         }
@@ -263,10 +275,11 @@ mod tests {
     #[test]
     fn call_targets_parse() {
         assert_eq!(
-            parse_call_targets("yosef:+1 929-568-8292, Mom:+15550000000").unwrap(),
+            parse_call_targets("yosef:+1 929-568-8292, Mom:+15550000000, zel:214237750268087@lid").unwrap(),
             vec![
                 ("yosef".to_string(), "19295688292".to_string()),
                 ("Mom".to_string(), "15550000000".to_string()),
+                ("zel".to_string(), "214237750268087@lid".to_string()),
             ]
         );
         assert!(parse_call_targets("").unwrap().is_empty());

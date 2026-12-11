@@ -573,10 +573,20 @@ impl Bridge {
         }
         let wanted_digits: String = wanted.chars().filter(char::is_ascii_digit).collect();
         for (label, number) in &self.cfg.call_targets {
+            // Stored values are digits (phone) or `digits@lid` (LID JID).
+            let (stored_user, is_lid) = match number.strip_suffix("@lid") {
+                Some(user) => (user, true),
+                None => (number.as_str(), false),
+            };
             if wanted.eq_ignore_ascii_case(label)
-                || (!wanted_digits.is_empty() && wanted_digits == *number)
+                || (!wanted_digits.is_empty() && wanted_digits == stored_user)
             {
-                return Ok((Jid::pn(number.as_str()), label.clone()));
+                let jid = if is_lid {
+                    Jid::lid(stored_user)
+                } else {
+                    Jid::pn(stored_user)
+                };
+                return Ok((jid, label.clone()));
             }
         }
         bail!(
